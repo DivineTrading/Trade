@@ -1,0 +1,304 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Swing High / Low — Trend Structure</title>
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; background: #ffffff; color: #1a1a1a; padding: 20px; }
+  .tabs { display: flex; gap: 6px; margin-bottom: 16px; flex-wrap: wrap; }
+  .tab { padding: 7px 15px; border-radius: 8px; border: 1px solid #d0d0d0; background: transparent; color: #666; font-size: 13px; cursor: pointer; font-family: inherit; transition: all .15s; }
+  .tab.active { background: #1a1a1a; color: #fff; border-color: #1a1a1a; font-weight: 500; }
+  .tab:hover:not(.active) { background: #f5f5f5; color: #1a1a1a; }
+  .chart-wrap { background: #fff; border: 1px solid #e8e8e8; border-radius: 12px; padding: 16px; margin-bottom: 14px; }
+  .legend { display: flex; gap: 14px; margin-bottom: 10px; flex-wrap: wrap; }
+  .leg-item { display: flex; align-items: center; gap: 5px; font-size: 11px; color: #666; }
+  .leg-dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
+  .leg-line { width: 16px; height: 2px; flex-shrink: 0; }
+  .leg-dash { width: 16px; height: 0; border-top: 2px dashed; flex-shrink: 0; }
+  canvas { display: block; width: 100%; }
+  .info-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 10px; margin-bottom: 12px; }
+  .info-card { background: #f7f7f5; border-radius: 8px; padding: 10px 14px; }
+  .info-label { font-size: 11px; color: #888; margin-bottom: 4px; }
+  .info-val { font-size: 14px; font-weight: 500; }
+  .info-val.bull { color: #0f6e56; }
+  .info-val.bear { color: #a32d2d; }
+  .info-val.warn { color: #854f0b; }
+  .rule-box { border: 1px solid #e8e8e8; border-radius: 8px; padding: 12px 16px; }
+  .rule-title { font-size: 11px; font-weight: 500; color: #888; margin-bottom: 8px; text-transform: uppercase; letter-spacing: 0.5px; }
+  .rule-item { font-size: 12px; color: #333; padding: 3px 0; display: flex; align-items: flex-start; gap: 8px; line-height: 1.5; }
+  .dot { width: 6px; height: 6px; border-radius: 50%; margin-top: 5px; flex-shrink: 0; }
+  .dot-g { background: #0f6e56; }
+  .dot-r { background: #a32d2d; }
+  .dot-a { background: #854f0b; }
+  .dot-b { background: #185fa5; }
+</style>
+</head>
+<body>
+
+<div class="tabs">
+  <button class="tab active" onclick="setScene(0)">Uptrend (Bull)</button>
+  <button class="tab" onclick="setScene(1)">Downtrend (Bear)</button>
+  <button class="tab" onclick="setScene(2)">Break of Structure</button>
+  <button class="tab" onclick="setScene(3)">Range / Sideways</button>
+</div>
+
+<div class="chart-wrap">
+  <div class="legend" id="legend"></div>
+  <div style="position:relative;width:100%;height:280px;">
+    <canvas id="c" role="img" aria-label="Swing high swing low chart"></canvas>
+  </div>
+</div>
+
+<div class="info-row" id="info-row"></div>
+<div class="rule-box" id="rule-box"></div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.js"></script>
+<script>
+const GREEN = '#1D9E75', RED = '#E24B4A', AMBER = '#BA7517', BLUE = '#185FA5', GRAY = '#888780';
+
+const scenes = [
+  {
+    prices: [100,108,104,115,109,124,117,133,125,140,132,148],
+    swingH: [1,3,5,7,9,11], swingL: [0,2,4,6,8,10],
+    annotations: [
+      {x:1,y:108,label:'SH1',type:'sh'},{x:3,y:115,label:'SH2',type:'sh'},{x:5,y:124,label:'SH3',type:'sh'},{x:7,y:133,label:'SH4',type:'sh'},{x:9,y:140,label:'SH5',type:'sh'},
+      {x:2,y:104,label:'SL1',type:'sl'},{x:4,y:109,label:'SL2',type:'sl'},{x:6,y:117,label:'SL3',type:'sl'},{x:8,y:125,label:'SL4',type:'sl'},{x:10,y:132,label:'SL5',type:'sl'},
+    ],
+    cards: [
+      {label:'Cấu trúc',val:'HH + HL',cls:'bull'},{label:'Bias',val:'Long only',cls:'bull'},
+      {label:'Trạng thái',val:'Uptrend nguyên vẹn',cls:'bull'},{label:'Hành động',val:'Buy pullback → HL',cls:'bull'},
+    ],
+    legend: [{type:'dot',color:GREEN,label:'Swing High (SH)'},{type:'dot',color:RED,label:'Swing Low (SL)'},{type:'line',color:AMBER,label:'Kết nối cấu trúc'}],
+    rules: {
+      title: 'Quy tắc xác nhận Uptrend',
+      items: [
+        {dot:'dot-g',text:'Mỗi Swing High mới PHẢI cao hơn SH trước — đây là HH (Higher High)'},
+        {dot:'dot-g',text:'Mỗi Swing Low mới PHẢI cao hơn SL trước — đây là HL (Higher Low)'},
+        {dot:'dot-a',text:'HL = điểm buy tốt nhất. Giá pullback về HL, nếu giữ vững = continuation'},
+        {dot:'dot-r',text:'Nếu giá xuyên phá HL gần nhất → cấu trúc gãy → KHÔNG mua thêm'},
+      ]
+    }
+  },
+  {
+    prices: [148,138,142,130,135,120,126,112,118,104,110,96],
+    swingH: [2,4,6,8,10], swingL: [1,3,5,7,9,11],
+    annotations: [
+      {x:2,y:142,label:'SH1',type:'sh'},{x:4,y:135,label:'SH2',type:'sh'},{x:6,y:126,label:'SH3',type:'sh'},{x:8,y:118,label:'SH4',type:'sh'},{x:10,y:110,label:'SH5',type:'sh'},
+      {x:1,y:138,label:'SL1',type:'sl'},{x:3,y:130,label:'SL2',type:'sl'},{x:5,y:120,label:'SL3',type:'sl'},{x:7,y:112,label:'SL4',type:'sl'},{x:9,y:104,label:'SL5',type:'sl'},
+    ],
+    cards: [
+      {label:'Cấu trúc',val:'LH + LL',cls:'bear'},{label:'Bias',val:'Short only',cls:'bear'},
+      {label:'Trạng thái',val:'Downtrend nguyên vẹn',cls:'bear'},{label:'Hành động',val:'Sell bounce → LH',cls:'bear'},
+    ],
+    legend: [{type:'dot',color:GREEN,label:'Swing High (SH)'},{type:'dot',color:RED,label:'Swing Low (SL)'},{type:'line',color:AMBER,label:'Kết nối cấu trúc'}],
+    rules: {
+      title: 'Quy tắc xác nhận Downtrend',
+      items: [
+        {dot:'dot-r',text:'Mỗi Swing High mới PHẢI thấp hơn SH trước — đây là LH (Lower High)'},
+        {dot:'dot-r',text:'Mỗi Swing Low mới PHẢI thấp hơn SL trước — đây là LL (Lower Low)'},
+        {dot:'dot-a',text:'LH = điểm sell tốt nhất. Giá bounce về LH, nếu từ chối = continuation'},
+        {dot:'dot-g',text:'Nếu giá xuyên phá SH gần nhất → cấu trúc gãy → KHÔNG short thêm'},
+      ]
+    }
+  },
+  {
+    prices: [100,110,105,118,111,126,119,130,123,136,128,142,137,150,141,132,138,125,131,118],
+    swingH: [1,3,5,7,9,11,13], swingL: [2,4,6,8,10,12,14,16,18],
+    bos: {bosY: 119},
+    annotations: [
+      {x:1,y:110,label:'SH1',type:'sh'},{x:3,y:118,label:'SH2',type:'sh'},{x:5,y:126,label:'SH3',type:'sh'},{x:7,y:130,label:'SH4',type:'sh'},{x:9,y:136,label:'SH5',type:'sh'},{x:11,y:142,label:'SH6',type:'sh'},{x:13,y:150,label:'SH7',type:'sh'},
+      {x:2,y:105,label:'SL1',type:'sl'},{x:4,y:111,label:'SL2',type:'sl'},{x:6,y:119,label:'SL3',type:'sl'},{x:8,y:123,label:'SL4',type:'sl'},{x:10,y:128,label:'SL5',type:'sl'},{x:12,y:137,label:'SL6 ← BOS',type:'sl_bos'},
+    ],
+    cards: [
+      {label:'Phase 1',val:'Uptrend (HH/HL)',cls:'bull'},{label:'Tín hiệu BOS',val:'HL bị xuyên phá',cls:'warn'},
+      {label:'Phase 2',val:'Đảo chiều Bear',cls:'bear'},{label:'Hành động',val:'Chờ retest → short',cls:'bear'},
+    ],
+    legend: [{type:'dot',color:GREEN,label:'Swing High (SH)'},{type:'dot',color:RED,label:'Swing Low (SL)'},{type:'dash',color:RED,label:'BOS level'}],
+    rules: {
+      title: 'Break of Structure — Thay đổi xu hướng',
+      items: [
+        {dot:'dot-a',text:'BOS xảy ra khi giá đóng cửa DƯỚI Swing Low quan trọng nhất trong uptrend'},
+        {dot:'dot-r',text:'Đây không phải "mua thêm" — đây là tín hiệu thoát lệnh long và chuyển bias'},
+        {dot:'dot-b',text:'Sau BOS, giá thường retest lại level vừa bị gãy → đây là nơi short tốt nhất'},
+        {dot:'dot-a',text:'CHoCH = BOS đầu tiên. Cần xác nhận thêm bằng LH tiếp theo'},
+      ]
+    }
+  },
+  {
+    prices: [120,128,122,130,123,129,121,131,124,130,122,128,125,132,123,129],
+    swingH: [1,3,5,7,9,11,13], swingL: [2,4,6,8,10,12,14],
+    rangeH: 131, rangeL: 121,
+    annotations: [
+      {x:1,y:128,label:'SH',type:'sh'},{x:3,y:130,label:'SH',type:'sh'},{x:5,y:129,label:'SH',type:'sh'},{x:7,y:131,label:'SH',type:'sh'},{x:9,y:130,label:'SH',type:'sh'},{x:11,y:128,label:'SH',type:'sh'},{x:13,y:132,label:'SH',type:'sh'},
+      {x:2,y:122,label:'SL',type:'sl'},{x:4,y:123,label:'SL',type:'sl'},{x:6,y:121,label:'SL',type:'sl'},{x:8,y:124,label:'SL',type:'sl'},{x:10,y:122,label:'SL',type:'sl'},{x:12,y:125,label:'SL',type:'sl'},{x:14,y:123,label:'SL',type:'sl'},
+    ],
+    cards: [
+      {label:'Cấu trúc',val:'EH + EL (bằng nhau)',cls:'warn'},{label:'Bias',val:'Không có',cls:'warn'},
+      {label:'Trạng thái',val:'Tích lũy / Range',cls:'warn'},{label:'Hành động',val:'Chờ breakout xác nhận',cls:'warn'},
+    ],
+    legend: [{type:'dot',color:GREEN,label:'Swing High (SH)'},{type:'dot',color:RED,label:'Swing Low (SL)'},{type:'dash',color:GREEN,label:'Range High'},{type:'dash',color:RED,label:'Range Low'}],
+    rules: {
+      title: 'Range — Không có trend, không trade trend',
+      items: [
+        {dot:'dot-a',text:'SH và SL ngang bằng nhau = thị trường đang tích lũy, không có direction rõ ràng'},
+        {dot:'dot-b',text:'Trong range: buy tại SL (range low), sell tại SH (range high)'},
+        {dot:'dot-g',text:'Breakout trên SH với volume = uptrend bắt đầu. Entry sau khi cây nến đóng cửa trên'},
+        {dot:'dot-r',text:'Breakdown dưới SL với volume = downtrend bắt đầu. Không short trước khi xác nhận'},
+      ]
+    }
+  }
+];
+
+let chart = null;
+
+function setScene(i) {
+  document.querySelectorAll('.tab').forEach((t,j) => t.classList.toggle('active', j===i));
+  render(scenes[i]);
+}
+
+function render(sc) {
+  const prices = sc.prices;
+  const n = prices.length;
+  const labels = prices.map((_,i) => i);
+  const datasets = [];
+
+  datasets.push({label:'Price',data:prices,borderColor:'#378ADD',borderWidth:2,pointRadius:0,tension:0.3,fill:false,order:10});
+
+  if (sc.swingH) {
+    const shData = prices.map((v,i) => sc.swingH.includes(i) ? v : null);
+    datasets.push({label:'Swing High',data:shData,borderColor:'transparent',backgroundColor:GREEN,pointRadius:shData.map(v=>v!==null?7:0),pointStyle:'triangle',pointRotation:0,showLine:false,order:1});
+  }
+  if (sc.swingL) {
+    const slData = prices.map((v,i) => sc.swingL.includes(i) ? v : null);
+    datasets.push({label:'Swing Low',data:slData,borderColor:'transparent',backgroundColor:RED,pointRadius:slData.map(v=>v!==null?7:0),pointStyle:'triangle',pointRotation:180,showLine:false,order:1});
+  }
+
+  const plugins = [{
+    id:'custom',
+    afterDraw(chart) {
+      const ctx = chart.ctx;
+      const xs = chart.scales.x;
+      const ys = chart.scales.y;
+
+      if (sc.swingH && sc.swingL) {
+        ctx.save();
+        ctx.strokeStyle = AMBER;
+        ctx.lineWidth = 1;
+        ctx.setLineDash([4,3]);
+        ctx.globalAlpha = 0.5;
+        for (let i=0;i<sc.swingH.length-1;i++) {
+          ctx.beginPath();
+          ctx.moveTo(xs.getPixelForValue(sc.swingH[i]), ys.getPixelForValue(prices[sc.swingH[i]]));
+          ctx.lineTo(xs.getPixelForValue(sc.swingH[i+1]), ys.getPixelForValue(prices[sc.swingH[i+1]]));
+          ctx.stroke();
+        }
+        for (let i=0;i<sc.swingL.length-1;i++) {
+          ctx.beginPath();
+          ctx.moveTo(xs.getPixelForValue(sc.swingL[i]), ys.getPixelForValue(prices[sc.swingL[i]]));
+          ctx.lineTo(xs.getPixelForValue(sc.swingL[i+1]), ys.getPixelForValue(prices[sc.swingL[i+1]]));
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+
+      if (sc.rangeH !== undefined) {
+        ctx.save();
+        ctx.lineWidth = 1.5;
+        ctx.setLineDash([6,4]);
+        ctx.globalAlpha = 0.8;
+        ctx.strokeStyle = GREEN;
+        ctx.beginPath();
+        ctx.moveTo(xs.getPixelForValue(0), ys.getPixelForValue(sc.rangeH));
+        ctx.lineTo(xs.getPixelForValue(n-1), ys.getPixelForValue(sc.rangeH));
+        ctx.stroke();
+        ctx.strokeStyle = RED;
+        ctx.beginPath();
+        ctx.moveTo(xs.getPixelForValue(0), ys.getPixelForValue(sc.rangeL));
+        ctx.lineTo(xs.getPixelForValue(n-1), ys.getPixelForValue(sc.rangeL));
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.font = '500 11px -apple-system, sans-serif';
+        ctx.fillStyle = GREEN;
+        ctx.fillText('Range High', xs.getPixelForValue(0)+4, ys.getPixelForValue(sc.rangeH)-5);
+        ctx.fillStyle = RED;
+        ctx.fillText('Range Low', xs.getPixelForValue(0)+4, ys.getPixelForValue(sc.rangeL)+13);
+        ctx.restore();
+      }
+
+      if (sc.bos) {
+        ctx.save();
+        ctx.strokeStyle = RED;
+        ctx.lineWidth = 1.5;
+        ctx.setLineDash([5,3]);
+        ctx.globalAlpha = 0.9;
+        ctx.beginPath();
+        ctx.moveTo(xs.getPixelForValue(0), ys.getPixelForValue(sc.bos.bosY));
+        ctx.lineTo(xs.getPixelForValue(n-1), ys.getPixelForValue(sc.bos.bosY));
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.globalAlpha = 1;
+        ctx.fillStyle = RED;
+        ctx.font = '500 11px -apple-system, sans-serif';
+        ctx.fillText('BOS — cấu trúc gãy', xs.getPixelForValue(11), ys.getPixelForValue(sc.bos.bosY)-6);
+        ctx.restore();
+      }
+
+      if (sc.annotations) {
+        ctx.save();
+        ctx.font = '500 10px -apple-system, sans-serif';
+        ctx.textAlign = 'center';
+        sc.annotations.forEach(a => {
+          if (!a.label) return;
+          const px = xs.getPixelForValue(a.x);
+          const py = ys.getPixelForValue(a.y);
+          const isSH = a.type === 'sh';
+          const isBOS = a.type === 'sl_bos';
+          ctx.fillStyle = isBOS ? AMBER : (isSH ? GREEN : RED);
+          ctx.fillText(a.label, px, py + (isSH ? -14 : 18));
+        });
+        ctx.restore();
+      }
+    }
+  }];
+
+  const minP = Math.min(...prices) - 8;
+  const maxP = Math.max(...prices) + 8;
+  if (chart) chart.destroy();
+
+  chart = new Chart(document.getElementById('c'), {
+    type:'line',
+    data:{labels,datasets},
+    options:{
+      responsive:true, maintainAspectRatio:false, animation:{duration:400},
+      plugins:{legend:{display:false},tooltip:{filter:i=>i.dataset.label==='Price',callbacks:{title:i=>`Bar ${i[0].dataIndex}`,label:i=>`Price: ${i.raw}`}}},
+      scales:{
+        x:{display:false},
+        y:{min:minP,max:maxP,grid:{color:'rgba(0,0,0,0.06)'},ticks:{color:GRAY,font:{size:11}}}
+      }
+    },
+    plugins
+  });
+
+  document.getElementById('info-row').innerHTML = sc.cards.map(c =>
+    `<div class="info-card"><div class="info-label">${c.label}</div><div class="info-val ${c.cls}">${c.val}</div></div>`
+  ).join('');
+
+  document.getElementById('rule-box').innerHTML =
+    `<div class="rule-title">${sc.rules.title}</div>` +
+    sc.rules.items.map(r => `<div class="rule-item"><span class="dot ${r.dot}"></span>${r.text}</div>`).join('');
+
+  document.getElementById('legend').innerHTML = sc.legend.map(l => {
+    let icon;
+    if (l.type==='dot') icon = `<span class="leg-dot" style="background:${l.color}"></span>`;
+    else if (l.type==='line') icon = `<span class="leg-line" style="background:${l.color}"></span>`;
+    else icon = `<span class="leg-dash" style="border-color:${l.color}"></span>`;
+    return `<span class="leg-item">${icon}${l.label}</span>`;
+  }).join('');
+}
+
+render(scenes[0]);
+</script>
+</body>
+</html>
